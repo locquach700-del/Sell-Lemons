@@ -1,0 +1,191 @@
+-- [[ LEMON TYCOON v3.3 - ZONE SCANNER & DISTANCE ANTI-LAG ]]
+
+-- 1. XOÁ SẠCH BỘ NHỚ UI CŨ TRÁNH XUNG ĐỘT
+pcall(function()
+    if _G.RayfieldFolder then _G.RayfieldFolder = nil end
+    if getgenv().AutoUpgradeLemon ~= nil then getgenv().AutoUpgradeLemon = nil end
+    
+    local CoreGui = game:GetService("CoreGui")
+    local PlayerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui", 5)
+    
+    for _, gui in pairs(CoreGui:GetChildren()) do
+        if gui.Name == "Rayfield" then gui:Destroy() end
+    end
+    if PlayerGui then
+        for _, gui in pairs(PlayerGui:GetChildren()) do
+            if gui.Name == "Rayfield" then gui:Destroy() end
+        end
+    end
+end)
+
+task.wait(0.2)
+
+-- 2. TẢI THƯ VIỆN GIAO DIỆN CHUẨN
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+
+-- Cấu hình hệ thống siêu mượt
+getgenv().AutoUpgradeLemon = false
+local SelectedTycoon = "Tycoon1" 
+local LoopDelay = 0.4 
+local MaxDistance = 80 -- Khoảng cách an toàn (Chỉ bấm nút ở gần, chống bay xa gây lag)
+
+-- Bộ nhớ đệm danh sách nút
+local CachedElements = {}
+local LastCacheTime = 0
+
+-- 3. HÀM DÒ NHÀ TỰ ĐỘNG KHÔNG CẦN CHỈ ĐỊNH
+local function ForceFindMyTycoon()
+    for i = 1, 15 do
+        local tName = "Tycoon" .. i
+        local tycoon = workspace:FindFirstChild(tName)
+        if tycoon then
+            local ownerValue = tycoon:FindFirstChild("Owner") or tycoon:FindFirstChild("OwnerValue", true)
+            if ownerValue and (ownerValue.Value == Player or ownerValue.Value == Player.Name) then
+                return tName
+            end
+        end
+    end
+    return nil
+end
+
+local myHouse = ForceFindMyTycoon()
+if myHouse then SelectedTycoon = myHouse end
+
+-- 4. THUẬT TOÁN QUÉT SÂU KHÔNG QUAN TÂM TÊN FOLDER CON
+local function DeepScanAllRemotes(object)
+    for _, child in pairs(object:GetChildren()) do
+        if child:IsA("RemoteFunction") then
+            if child.Name == "Purchase" and child.Parent then
+                table.insert(CachedElements, {Type = "Purchase", Remote = child, Part = child.Parent})
+            elseif child.Name == "Upgrade" then
+                table.insert(CachedElements, {Type = "Upgrade", Remote = child})
+            end
+        else
+            -- Đi sâu tiếp vào các folder con bên trong (Chấp mọi loại tên folder)
+            DeepScanAllRemotes(child)
+        end
+    end
+end
+
+local function RefreshTycoonCache()
+    local TargetTycoon = workspace:FindFirstChild(SelectedTycoon)
+    if not TargetTycoon then return end
+    
+    local purchases = TargetTycoon:FindFirstChild("Purchases")
+    if not purchases then return end
+    
+    table.clear(CachedElements)
+    DeepScanAllRemotes(purchases)
+end
+
+-- 5. VÒNG LẶP SỬ LÝ THEO VÙNG KHOẢNG CÁCH (BÍ QUYẾT DIỆT LAG)
+task.spawn(function()
+    while true do
+        task.wait(LoopDelay)
+        if getgenv().AutoUpgradeLemon then
+            pcall(function()
+                -- 4 giây cập nhật danh sách cấu trúc map 1 lần
+                if os.time() - LastCacheTime > 4 then
+                    RefreshTycoonCache()
+                    LastCacheTime = os.time()
+                end
+                
+                local character = Player.Character
+                local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+                if not rootPart then return end
+                
+                -- Xử lý danh sách nút bấm
+                for _, element in pairs(CachedElements) do
+                    if not getgenv().AutoUpgradeLemon then break end
+                    
+                    if element.Type == "Purchase" and element.Part then
+                        local part = element.Part
+                        -- Xác định vị trí nút
+                        local targetPos = nil
+                        if part:IsA("BasePart") then
+                            targetPos = part.Position
+                        elseif part:IsA("Model") and part.PrimaryPart then
+                            targetPos = part.PrimaryPart.Position
+                        else
+                            local subPart = part:FindFirstChildOfClass("BasePart", true)
+                            if subPart then targetPos = subPart.Position end
+                        end
+                        
+                        -- KIỂM TRA KHOẢNG CÁCH CHỐNG LAG: Chỉ Teleport nếu nút ở gần nhân vật
+                        if targetPos and (rootPart.Position - targetPos).Magnitude <= MaxDistance then
+                            rootPart.CFrame = CFrame.new(targetPos + Vector3.new(0, 1.5, 0))
+                            task.wait(0.12) -- Chờ game nhận va chạm touch chạm nút
+                            element.Remote:InvokeServer(false)
+                            task.wait(0.05)
+                        end
+                        
+                    elseif element.Type == "Upgrade" then
+                        -- Nâng cấp quầy (Không cần TP vì là remote diện rộng)
+                        for level = 1, 5 do
+                            task.spawn(function()
+                                element.Remote:InvokeServer(level)
+                            end)
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- 6. KHỞI TẠO CỬA SỔ INTERFACE PHẲNG
+local Window = Rayfield:CreateWindow({
+   Name = "🍋 Sell Lemons | L hub",
+   LoadingTitle = "Sell Lemons",
+   LoadingSubtitle = "L hub...",
+   ConfigurationSaving = { Enabled = false },
+   Discord = { Enabled = false },
+   KeySystem = false 
+})
+
+local MainTab = Window:CreateTab("Cài Đặt", 4483362458)
+
+local RadarParagraph = MainTab:CreateParagraph({
+    Title = "🛰️ RADA KHU VỰC", 
+    Content = myHouse and "Đang bảo vệ nhà: [ " .. myHouse .. " ] ✅" or "Không tìm thấy nhà tự động. Hãy tự chọn số nhà! ⚠️"
+})
+
+local AutoToggle = MainTab:CreateToggle({
+   Name = "Kích Hoạt",
+   CurrentValue = false,
+   Flag = "ZoneFixToggleFlag", 
+   Callback = function(Value)
+        getgenv().AutoUpgradeLemon = Value
+        if Value then
+            RefreshTycoonCache()
+            LastCacheTime = os.time()
+        end
+   end,
+})
+
+local TycoonDropdown = MainTab:CreateDropdown({
+   Name = "Chọn Số Tycoon",
+   Options = {"Tycoon1","Tycoon2","Tycoon3","Tycoon4","Tycoon5","Tycoon6","Tycoon7","Tycoon8","Tycoon9","Tycoon10"},
+   CurrentOption = {SelectedTycoon},
+   MultipleOptions = false,
+   Flag = "DropdownFlagV37",
+   Callback = function(Option)
+        SelectedTycoon = Option[1]
+        RefreshTycoonCache()
+        LastCacheTime = os.time()
+   end,
+})
+
+local DistanceSlider = MainTab:CreateSlider({
+   Name = "Bán kính quét nút (Block) - Máy yếu nên để 60-80",
+   Min = 30,
+   Max = 300,
+   CurrentValue = 80,
+   Flag = "DistanceSliderFlagV37",
+   Callback = function(Value)
+      MaxDistance = Value
+   end,
+})
